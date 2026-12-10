@@ -1,0 +1,253 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Felsefe Atlası</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/d3/7.8.5/d3.min.js"></script>
+<style>
+:root{--bg:#3b2a20;--sea:#4a3426;--panel:#f1e4cc;--ink:#3b2a20;--acc:#8b4a2b;--line:#c9a97c}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);font-family:Georgia,"Times New Roman",serif;overflow:hidden}
+#app{display:grid;grid-template-columns:1fr 320px;grid-template-rows:1fr 120px;height:100%}
+#map{grid-row:1;grid-column:1;background:var(--sea);position:relative;min-height:0}
+#map svg{width:100%;height:100%;display:block}
+#side{grid-row:1/3;grid-column:2;background:var(--panel);padding:14px;overflow-y:auto;border-left:3px solid var(--acc)}
+#time{grid-row:2;grid-column:1;background:#2b1d15;position:relative;border-top:2px solid var(--acc)}
+h1{font-size:18px;margin:0 0 4px}
+h2{font-size:16px;margin:10px 0 6px;color:var(--acc)}
+.hint{font-size:13px;opacity:.75;line-height:1.4}
+.card{background:#e8d5b0;border:1px solid var(--line);border-left:4px solid var(--acc);border-radius:6px;padding:8px 10px;margin:8px 0;font-size:13px;line-height:1.4}
+.card.hl{background:#d9bf97;outline:2px solid var(--acc)}
+.card b{font-size:15px}.card i{opacity:.8}
+button{font-family:inherit;background:var(--acc);color:#f6ead3;border:0;border-radius:6px;padding:8px 12px;font-size:14px;cursor:pointer}
+button.off{background:#b9a283;color:#3b2a20}
+#yearbar{position:absolute;top:6px;left:10px;right:10px;display:flex;gap:8px;align-items:center;z-index:3}
+#yr{color:#f1e4cc;font-size:22px;font-weight:bold;min-width:130px}
+#ruler{position:absolute;left:0;right:0;bottom:0;top:46px;overflow-x:scroll;overflow-y:hidden;scrollbar-width:none;cursor:grab}
+#ruler::-webkit-scrollbar{display:none}
+#track{height:100%;position:relative}
+.tk{position:absolute;bottom:0;width:1px;background:#c9a97c}
+.tl{position:absolute;bottom:30px;color:#e6d3b0;font-size:11px;transform:translateX(-50%);white-space:nowrap}
+#needle{position:absolute;left:50%;top:46px;bottom:0;width:2px;background:#e0894f;z-index:2;pointer-events:none}
+#load{position:absolute;right:10px;top:10px;color:#e6d3b0;font-size:12px;background:#0006;padding:3px 8px;border-radius:10px}
+#rot{display:none;position:fixed;inset:0;background:var(--bg);color:#f1e4cc;z-index:99;align-items:center;justify-content:center;text-align:center;font-size:20px;padding:30px}
+@media (orientation:portrait) and (max-width:900px){#rot{display:flex}}
+@media (max-width:900px) and (orientation:landscape){#app{grid-template-columns:1fr 250px;grid-template-rows:1fr 96px}#yr{font-size:18px}#ruler{top:38px}#needle{top:38px}}
+</style>
+</head>
+<body>
+<div id="rot">📱↻<br><br>Lütfen cihazınızı yan çevirin.</div>
+<div id="app">
+  <div id="map"><div id="load">Harita yükleniyor…</div></div>
+  <div id="side"></div>
+  <div id="time">
+    <div id="yearbar">
+      <button id="play">▶</button><button id="spd">×1</button>
+      <span id="yr"></span>
+      <button id="all" class="off">Tüm düşünürleri haritada göster</button>
+    </div>
+    <div id="ruler"><div id="track"></div></div>
+    <div id="needle"></div>
+  </div>
+</div>
+<script>
+// ad|doğum|ölüm|enlem|boylam|okul|kısa bilgi
+const RAW=`Thales|-624|-546|37.5|27.3|Miletos Okulu|Her şeyin ilkesinin su olduğunu söyledi; ilk filozof sayılır.
+Anaximandros|-610|-546|37.5|27.3|Miletos Okulu|İlke "apeiron" (sınırsız) idi.
+Anaksimenes|-586|-526|37.5|27.3|Miletos Okulu|Her şeyin kaynağı havadır.
+Pisagor|-570|-495|39.08|17.12|Pisagorculuk|Sayıların evrenin özü olduğunu savundu.
+Herakleitos|-535|-475|37.9|27.3|Efes|"Her şey akar"; ilke ateştir, zıtlar uyumu.
+Parmenides|-515|-450|40.15|15.15|Elea Okulu|Varlık tektir ve değişmez.
+Zenon (Elealı)|-490|-430|40.15|15.15|Elea Okulu|Hareketin imkânsızlığını gösteren paradokslarıyla tanınır.
+Empedokles|-494|-434|37.3|13.6|Sicilya|Dört element ve Sevgi–Kavga ilkeleri.
+Anaksagoras|-500|-428|38.7|27.1|Klazomenai|Evreni düzenleyen ilke "nous" (akıl).
+Demokritos|-460|-370|40.95|24.9|Atomculuk|Evren atomlardan ve boşluktan oluşur.
+Sokrates|-470|-399|37.98|23.72|Klasik Atina|Sorgulama yöntemi; "Bilmediğimi bilirim."
+Platon|-428|-348|37.98|23.72|İdealizm|İdealar kuramı; Akademia'yı kurdu.
+Aristoteles|-384|-322|37.98|23.72|Peripatetik|Mantığın kurucusu; Lykeion'u kurdu.
+Diogenes|-412|-323|37.98|23.72|Kinikler|Sade yaşamı ve doğallığı savundu.
+Epikuros|-341|-270|37.98|23.72|Epikürcülük|Haz ve ataraksia (dinginlik) peşinde yaşam.
+Zenon (Stoacı)|-334|-262|37.98|23.72|Stoacılık|Stoa Okulu'nun kurucusu; doğaya uygun yaşam.
+Pyrrhon|-360|-270|37.9|21.37|Şüphecilik|Yargıyı askıya alma (epokhe) önerdi.
+Konfüçyüs|-551|-479|35.6|117|Konfüçyüsçülük|Erdem, saygı ve toplumsal ahlak öğretisi.
+Laozi|-571|-471|34.6|112.4|Taoculuk|Tao Te Ching'in yazarı sayılır (tarihselliği tartışmalı).
+Mozi|-470|-391|35.6|117|Mohizm|Evrensel sevgi ve yararcı ahlakı savundu.
+Mencius|-372|-289|35.4|116.9|Konfüçyüsçülük|İnsan doğası özünde iyidir.
+Zhuangzi|-369|-286|33.4|115.6|Taoculuk|Göreceliği ve doğal özgürlüğü anlattı.
+Buda (Gautama)|-563|-483|27.5|83.05|Budizm|Acının nedeni arzudur; kurtuluş yolu Sekiz Katlı Yol.
+Mahavira|-599|-527|25|85|Jainizm|Ahimsa (şiddetsizlik) ilkesini öğretti.
+Chanakya|-350|-275|25.6|85.1|Arthashastra|Devlet yönetimi ve siyaset üzerine ilk eserlerden.
+Cicero|-106|-43|41.9|12.5|Roma|Etik ve siyaset üzerine yazan hatip-devlet adamı.
+Lucretius|-99|-55|41.9|12.5|Epikürcülük|"De rerum natura" ile atomculuğu anlattı.
+Seneca|-4|65|41.9|12.5|Stoacılık|Ölüm, zaman ve erdem üzerine mektuplar.
+Epiktetos|50|135|39|20.7|Stoacılık|Kontrol edebildiklerimiz ile edemediklerimizi ayırmayı öğretti.
+Marcus Aurelius|121|180|41.9|12.5|Stoacılık|İmparator-filozof; "Kendime Düşünceler".
+Nagarjuna|150|250|15.9|79.3|Madhyamaka|Boşluk (shunyata) öğretisi.
+Sextus Empiricus|160|210|31.2|29.9|Şüphecilik|Antik şüpheciliğin başlıca kaynağı.
+Plotinos|204|270|41.9|12.5|Yeni Platonculuk|Her şey "Bir"den taşar.
+Hypatia|360|415|31.2|29.9|Yeni Platonculuk|İskenderiyeli matematikçi ve filozof.
+Augustinus|354|430|36.9|7.76|Patristik|Zaman, irade ve tanrı üzerine; "İtiraflar".
+Boethius|480|524|41.9|12.5|Skolastik öncesi|"Felsefenin Tesellisi" yazarı.
+Şankara|788|820|10.2|76.4|Advaita Vedanta|Gerçeklik tektir; benlik ve Brahman özdeştir.
+Kindî|801|873|33.3|44.4|İslam felsefesi|"Arapların filozofu"; Yunan felsefesini aktardı.
+Farabi|872|950|33.3|44.4|İslam felsefesi|"İkinci Öğretmen"; erdemli şehir kuramı.
+İbn Sina|980|1037|39.77|64.4|İslam felsefesi|"Şifa" ve "Kanun" yazarı; uçan adam deneyi.
+Anselm|1033|1109|51.28|1.08|Skolastik|Tanrı'nın varlığı için ontolojik argüman.
+Gazali|1058|1111|36.5|59.5|Kelam / Sufizm|"Filozofların Tutarsızlığı" eseri.
+Abélard|1079|1142|48.85|2.35|Skolastik|Evrenseller tartışmasında kavramcılık.
+İbn Tufeyl|1105|1185|37.18|-3.6|İslam felsefesi|"Hay bin Yakzan" romanı.
+İbn Rüşd|1126|1198|37.9|-4.78|İslam felsefesi|Aristoteles şârihi; Avrupa'yı etkiledi.
+Zhu Xi|1130|1200|26.1|119.3|Yeni Konfüçyüsçülük|Neo-Konfüçyüsçülüğü sistemleştirdi.
+Maimonides|1138|1204|30|31.2|Yahudi felsefesi|"Şaşkınların Kılavuzu" yazarı.
+İbn Arabî|1165|1240|38|-1.13|Sufizm|Vahdet-i vücud anlayışının sistemleştiricisi.
+Dogen|1200|1253|35|135.77|Zen Budizmi|Soto Zen'in kurucusu.
+Mevlânâ|1207|1273|37.87|32.5|Sufizm|Aşk ve hoşgörü; "Mesnevi".
+Thomas Aquinas|1225|1274|40.85|14.27|Skolastik|İman ile aklı uzlaştırdı; "Summa Theologiae".
+Duns Scotus|1266|1308|51.75|-1.26|Skolastik|Tekillik (haecceitas) ve irade üzerine.
+William Ockham|1287|1347|51.75|-1.26|Skolastik|"Ockham'ın Usturası": gereksiz varsayımdan kaçın.
+İbn Haldun|1332|1406|36.8|10.18|Tarih felsefesi|Asabiyet kuramı; sosyolojinin öncüsü.
+Erasmus|1466|1536|51.92|4.48|Hümanizm|"Deliliğe Övgü" yazarı.
+Machiavelli|1469|1527|43.77|11.25|Siyaset felsefesi|"Prens"; gerçekçi siyaset.
+Wang Yangming|1472|1529|30|121.15|Yeni Konfüçyüsçülük|Bilgi ve eylem birliği.
+Thomas More|1478|1535|51.5|-0.12|Hümanizm|"Utopia" yazarı.
+Montaigne|1533|1592|44.84|-0.58|Hümanizm|Denemeler türünün kurucusu.
+Mulla Sadra|1571|1640|29.6|52.5|İşrak / Hikmet|Varlığın aslîliği ve cevherî hareket.
+Francis Bacon|1561|1626|51.5|-0.12|Ampirizm|Deneysel yöntemi savundu.
+Hobbes|1588|1679|51.5|-0.12|Sözleşmeci|"Leviathan"; toplum sözleşmesi.
+Descartes|1596|1650|48.85|2.35|Rasyonalizm|"Düşünüyorum, öyleyse varım."
+Pascal|1623|1662|48.85|2.35|Matematik / Din|"Düşünceler"; bahis argümanı.
+Spinoza|1632|1677|52.37|4.9|Rasyonalizm|Tanrı ya da Doğa; "Etika".
+Locke|1632|1704|51.75|-1.26|Ampirizm|Zihin boş levhadır; doğal haklar.
+Leibniz|1646|1716|52.37|9.73|Rasyonalizm|Monadlar; "olası dünyaların en iyisi".
+Berkeley|1685|1753|53.35|-6.26|İdealizm|Var olmak algılanmaktır.
+Montesquieu|1689|1755|44.84|-0.58|Aydınlanma|Güçler ayrılığı.
+Voltaire|1694|1778|48.85|2.35|Aydınlanma|Hoşgörü ve düşünce özgürlüğü.
+Hume|1711|1776|55.95|-3.19|Ampirizm|Nedensellik ve şüphecilik üzerine.
+Rousseau|1712|1778|46.2|6.15|Aydınlanma|Toplum sözleşmesi; genel irade.
+Adam Smith|1723|1790|55.86|-4.25|Ahlak / İktisat|"Ulusların Zenginliği".
+Kant|1724|1804|54.71|20.5|Eleştirel felsefe|"Saf Aklın Eleştirisi"; kategorik buyruk.
+Hegel|1770|1831|52.52|13.4|Alman İdealizmi|Diyalektik; "Tinin Fenomenolojisi".
+Schopenhauer|1788|1860|50.11|8.68|Pesimizm|Dünya istenç ve tasavvurdur.
+John Stuart Mill|1806|1873|51.5|-0.12|Faydacılık|"Özgürlük Üzerine".
+Kierkegaard|1813|1855|55.68|12.57|Varoluşçuluk|Birey, kaygı ve inanç sıçraması.
+Marx|1818|1883|51.5|-0.12|Materyalizm|Tarihsel materyalizm; "Kapital".
+William James|1842|1910|42.36|-71.06|Pragmatizm|Doğruluk, pratik sonuçlarla ölçülür.
+Nietzsche|1844|1900|47.56|7.59|Yaşam felsefesi|Üstinsan, iktidar istenci, "Tanrı öldü".
+Husserl|1859|1938|47.99|7.85|Fenomenoloji|"Şeylerin kendisine!"; fenomenolojinin kurucusu.
+Bergson|1859|1941|48.85|2.35|Yaşam felsefesi|Süre (durée) ve yaratıcı atılım.
+Muhammed İkbal|1877|1938|31.55|74.34|İslam modernizmi|Hudi (benlik) felsefesi.
+Russell|1872|1970|51.5|-0.12|Analitik felsefe|Mantık ve matematiğin temelleri.
+Gandhi|1869|1948|28.6|77.2|Ahimsa|Şiddetsiz direniş ve hakikat (satyagraha).
+Nishida Kitaro|1870|1945|35|135.77|Kyoto Okulu|Saf deneyim ve "yokluk mantığı".
+Wittgenstein|1889|1951|52.2|0.12|Dil felsefesi|Dilin sınırları dünyanın sınırlarıdır.
+Heidegger|1889|1976|47.99|7.85|Varoluş / Fenomenoloji|"Varlık ve Zaman"; Dasein.
+Popper|1902|1994|51.5|-0.12|Bilim felsefesi|Yanlışlanabilirlik ölçütü.
+Sartre|1905|1980|48.85|2.35|Varoluşçuluk|Varoluş özden önce gelir.
+Hannah Arendt|1906|1975|40.71|-74|Siyaset felsefesi|Kötülüğün sıradanlığı; totalitarizm.
+Simone de Beauvoir|1908|1986|48.85|2.35|Varoluşçu feminizm|"İkinci Cins".
+Camus|1913|1960|48.85|2.35|Absürdizm|"Sisifos Söyleni"; absürd ve başkaldırı.
+Rawls|1921|2002|42.37|-71.11|Siyaset felsefesi|"Adalet Teorisi"; cehalet perdesi.
+Foucault|1926|1984|48.85|2.35|Yapısalcılık sonrası|İktidar, bilgi ve söylem analizi.`;
+const PH=RAW.split("\n").map(l=>{const a=l.split("|");return{n:a[0],b:+a[1],d:+a[2],lat:+a[3],lon:+a[4],s:a[5],i:a[6]}});
+const AVAIL=[-1000,-700,-500,-400,-323,-300,-200,-100,-1,100,200,300,400,500,600,700,800,900,1000,1100,1200,1300,1400,1500,1530,1600,1650,1700,1715,1783,1800,1815,1880,1900,1914,1920,1930,1938,1945,1960,1994,2000,2010];
+const MIN=-700,MAX=2020,PPY=4;
+const fmt=y=>{y=Math.round(y);return y<0?"M.Ö. "+(-y):"M.S. "+y};
+const $=id=>document.getElementById(id);
+let year=-500,feats=[],selName=null,selFeat=null,showAll=false,hlName=null,cache={},tok=0,zk=1;
+
+// --- harita
+const W=960,H=500;
+const svg=d3.select("#map").append("svg").attr("viewBox",`0 0 ${W} ${H}`).attr("preserveAspectRatio","xMidYMid meet");
+const proj=d3.geoNaturalEarth1().fitSize([W,H],{type:"Sphere"});
+const path=d3.geoPath(proj);
+const g=svg.append("g");
+g.append("path").datum({type:"Sphere"}).attr("d",path).attr("fill","#4a3426");
+const gc=g.append("g"),gm=g.append("g");
+svg.call(d3.zoom().scaleExtent([1,10]).translateExtent([[0,0],[W,H]]).on("zoom",e=>{zk=e.transform.k;g.attr("transform",e.transform);gc.selectAll("path").attr("stroke-width",.6/zk);gm.selectAll("circle").attr("r",5/zk).attr("stroke-width",1.5/zk)}));
+const PAL=["#d9bf97","#c9a97c","#e6d3b0","#b98f64","#d2b48c","#e0c9a6"];
+const nm=f=>f.properties.NAME||f.properties.SUBJECTO||"Adsız bölge";
+const col=f=>{let h=0,s=nm(f);for(const c of s)h=(h*31+c.charCodeAt(0))>>>0;return PAL[h%PAL.length]};
+
+async function loadMap(y){
+  const my=++tok;
+  const near=AVAIL.reduce((a,b)=>Math.abs(b-y)<Math.abs(a-y)?b:a);
+  $("load").textContent="Harita: "+fmt(near);$("load").style.display="block";
+  try{
+    if(!cache[near]){
+      const f=near<0?"bc"+(-near):near;
+      const r=await fetch(`https://cdn.jsdelivr.net/gh/aourednik/historical-basemaps@master/geojson/world_${f}.geojson`);
+      cache[near]=(await r.json()).features.filter(x=>x.geometry);
+    }
+    if(my!==tok)return;
+    feats=cache[near];draw();$("load").style.display="none";
+  }catch(e){$("load").textContent="Harita yüklenemedi (internet gerekli)"}
+}
+function draw(){
+  const sel=selName&&feats.find(f=>nm(f)===selName);
+  selFeat=sel||null;if(!sel)selName=null;
+  gc.selectAll("path").data(feats).join("path").attr("d",path)
+    .attr("fill",f=>nm(f)===selName?"#8b4a2b":col(f)).attr("stroke","#5a3e2b").attr("stroke-width",.6/zk)
+    .style("cursor","pointer").on("click",(e,f)=>{selName=nm(f);selFeat=f;draw();panel()})
+    .append("title").text(nm);
+  panel();markers();
+}
+function alive(){return PH.filter(p=>p.b<=year&&year<=p.d)}
+function inFeat(f){return alive().filter(p=>d3.geoContains(f,[p.lon,p.lat]))}
+function card(p){return `<div class="card${hlName===p.n?" hl":""}"><b>${p.n}</b><br><i>${fmt(p.b)} – ${fmt(p.d)} · ${p.s}</i><br>${p.i}</div>`}
+function panel(){
+  let h=`<h1>Felsefe Atlası</h1><div class="hint">${fmt(year)} dönemi</div>`;
+  if(selFeat){
+    const l=inFeat(selFeat);
+    h+=`<h2>${selName}</h2>`+(l.length?l.map(card).join(""):`<div class="hint">Bu dönemde bu bölgede kayıtlı düşünür yok.</div>`);
+  }else h+=`<div class="hint" style="margin-top:10px">Haritada bir ülkeye dokunarak o dönemde orada yaşayan filozofları görün. Alttaki cetveli kaydırarak zamanda gezin.</div>`;
+  if(showAll){h+=`<h2>Dünyada aynı dönemde (${alive().length})</h2>`+alive().map(card).join("")}
+  $("side").innerHTML=h;
+}
+function markers(){
+  const d=showAll?alive():[];
+  gm.selectAll("circle").data(d,p=>p.n).join("circle")
+    .attr("cx",p=>proj([p.lon,p.lat])[0]).attr("cy",p=>proj([p.lon,p.lat])[1])
+    .attr("r",5/zk).attr("fill","#e0894f").attr("stroke","#3b2a20").attr("stroke-width",1.5/zk).style("cursor","pointer")
+    .on("click",(e,p)=>{hlName=p.n;panel();const c=document.querySelector(".card.hl");c&&c.scrollIntoView({block:"center"})})
+    .append("title").text(p=>p.n);
+}
+$("all").onclick=()=>{showAll=!showAll;$("all").classList.toggle("off",!showAll);hlName=null;panel();markers()};
+
+// --- zaman cetveli
+const R=$("ruler"),T=$("track");
+function build(){
+  const half=R.clientWidth/2;T.style.width=((MAX-MIN)*PPY+half*2)+"px";T.innerHTML="";
+  for(let y=Math.ceil(MIN/25)*25;y<=MAX;y+=25){
+    const x=half+(y-MIN)*PPY,big=y%100===0,mid=y%50===0;
+    const t=document.createElement("div");t.className="tk";t.style.left=x+"px";t.style.height=big?"28px":mid?"18px":"10px";T.appendChild(t);
+    if(big){const l=document.createElement("div");l.className="tl";l.style.left=x+"px";l.textContent=fmt(y).replace("M.Ö. ","−").replace("M.S. ","");T.appendChild(l)}
+  }
+  R.scrollLeft=(year-MIN)*PPY;
+}
+let timer=null,tm=null;
+R.addEventListener("scroll",()=>{
+  year=Math.max(MIN,Math.min(MAX,MIN+R.scrollLeft/PPY));
+  $("yr").textContent=fmt(year);panel();markers();
+  clearTimeout(tm);tm=setTimeout(()=>loadMap(year),250);
+});
+let drag=null;
+R.addEventListener("mousedown",e=>{drag=[e.clientX,R.scrollLeft];R.style.cursor="grabbing"});
+addEventListener("mouseup",()=>{drag=null;R.style.cursor="grab"});
+addEventListener("mousemove",e=>{if(drag)R.scrollLeft=drag[1]-(e.clientX-drag[0])});
+const SP=[1,3,8];let si=0;
+$("spd").onclick=()=>{si=(si+1)%3;$("spd").textContent="×"+SP[si]};
+$("play").onclick=()=>{
+  if(timer){clearInterval(timer);timer=null;$("play").textContent="▶";return}
+  $("play").textContent="⏸";
+  timer=setInterval(()=>{
+    if(year>=MAX){$("play").click();return}
+    R.scrollLeft+=SP[si]*PPY*0.5;
+  },40);
+};
+addEventListener("resize",build);
+addEventListener("click",()=>{try{screen.orientation.lock("landscape").catch(()=>{})}catch(e){}},{once:true});
+build();$("yr").textContent=fmt(year);loadMap(year);
+</script>
+</body>
+</html>
